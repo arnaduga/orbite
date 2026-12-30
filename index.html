@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orbite, minuteur de concentration</title>
+<meta name="claude:search" content="Minuteur de concentration ludique en français : Pomodoro réglable, compte à rebours et chronomètre. Chaque minute de travail fait évoluer une planète en pixel art. Projets, collection, statistiques et mode strict, données gardées dans le navigateur.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap">
+<style>
+:root{--bg:#10132b;--panel:#1a1e40;--line:#323866;--ink:#eef0ff;--mut:#9aa0cc;--accent:#ffc857;--bad:#ff6b6b;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:19px/1.25 'VT323',ui-monospace,monospace;padding:16px}
+main{max-width:460px;margin:auto;display:flex;flex-direction:column;gap:14px}
+h1,h2,summary,.go{font-family:'Press Start 2P',ui-monospace,monospace;margin:0;font-weight:400}
+h1{font-size:18px;color:var(--accent);text-shadow:3px 3px 0 #000}h2{font-size:12px;line-height:1.6;margin-bottom:10px}summary,.go{font-size:12px;line-height:1.6}
+section,details{background:var(--panel);border:3px solid var(--line);border-radius:0;box-shadow:4px 4px 0 #000;padding:14px}
+button,input,select{font:inherit;color:var(--ink);background:var(--bg);border:2px solid var(--line);border-radius:0;padding:8px 12px;min-width:0}
+button{cursor:pointer}button:disabled{opacity:.4;cursor:default}
+button.on{border-color:var(--accent);color:var(--accent)}
+button.go{background:var(--accent);border-color:var(--accent);color:#1b1500;box-shadow:3px 3px 0 #000}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>.grow{flex:1}
+header{display:flex;justify-content:space-between;align-items:center}
+canvas{image-rendering:pixelated;display:block}
+#planet{width:220px;height:220px;margin:auto}
+#time{font:clamp(28px,10vw,42px)/1.6 'Press Start 2P',ui-monospace,monospace;text-align:center;font-variant-numeric:tabular-nums}
+.mut{color:var(--mut);font-size:17px}.center{text-align:center;justify-content:center}
+.bar{height:8px;background:var(--bg);border-radius:0;overflow:hidden;margin:8px 0 4px}
+.bar i{display:block;height:100%;background:var(--accent)}
+summary{cursor:pointer;font-weight:600}
+label{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px}
+label input[type=number]{width:90px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.card{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:16px;text-align:center;padding:8px}
+.card canvas{width:64px;height:64px}
+#chart{display:flex;gap:6px;align-items:flex-end;height:110px;margin-top:10px}
+#chart div{flex:1;text-align:center;font-size:14px;color:var(--mut)}
+#chart i{display:block;background:var(--accent);margin:2px 0}
+.col{display:flex;flex-direction:column;gap:14px;min-width:0}
+#newname{flex:1 1 150px}
+@media (min-width:900px){
+ body{padding:24px}
+ main{max-width:1120px;display:grid;grid-template-columns:420px minmax(0,1fr);gap:20px;align-items:start}
+ header{grid-column:1/-1}
+ .col:first-of-type{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow-y:auto;padding:0 6px 6px 0}
+ #planet{width:clamp(180px,34vh,320px);height:clamp(180px,34vh,320px)}
+ .grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+ .card canvas{width:96px;height:96px}
+}
+</style>
+</head>
+<body>
+<main>
+<header><h1 id="logo">Orbite</h1><span>✦ <b id="dust">0</b><input type="number" id="dustin" min="0" inputmode="numeric" aria-label="Poussière (dev)" style="width:110px" hidden> poussière</span></header>
+
+<div class="col">
+<section>
+<div class="row center" id="modes">
+<button data-m="pomo">Pomodoro</button><button data-m="count">Compte à rebours</button><button data-m="watch">Chrono</button>
+</div>
+<canvas id="planet" width="64" height="64" aria-label="Votre planète"></canvas>
+<div class="center mut" id="stage"></div>
+<div class="bar"><i id="prog"></i></div>
+<div id="complete" class="center" style="margin:10px 0" hidden>
+<p style="margin:0 0 8px">Planète terminée, elle est dans votre collection. En recommencer une de zéro ?</p>
+<button class="go" id="restart">Oui, recommencer</button>
+<p class="mut" style="margin:8px 0 0">Tant que vous ne validez pas, elle reste affichée. Vos sessions rapportent toujours de la poussière.</p>
+</div>
+<div id="time">25:00</div>
+<div class="center mut" id="phase"></div>
+<div class="row center" style="margin-top:10px">
+<button class="go" id="start">Démarrer</button><button id="stop">Arrêter</button><button id="skip">Passer la pause</button>
+</div>
+<p class="center mut" id="msg" role="status"></p>
+<div class="row"><select id="project" class="grow" aria-label="Projet"></select></div>
+<div class="row" style="margin-top:8px"><input id="newname" class="grow" placeholder="Nouveau projet" maxlength="30"><button id="add">Ajouter</button><button id="del">Supprimer</button></div>
+</section>
+
+</div>
+<div class="col">
+<section id="dev" hidden>
+<h2>Mode dev (données séparées)</h2>
+<div class="row"><label style="margin:0">Vitesse <select id="speed"><option value="1">×1</option><option value="60">×60</option><option value="600">×600</option><option value="3600">×3600</option></select></label></div>
+<div class="row" style="margin-top:8px"><button data-add="10">+10 min</button><button data-add="60">+60 min</button><button data-add="300">+300 min</button><button id="wipe">Remettre à zéro</button></div>
+</section>
+
+<details>
+<summary>Réglages</summary>
+<label>Travail (min)<input type="number" id="work" min="1" max="180"></label>
+<label>Pause courte (min)<input type="number" id="short" min="1" max="60"></label>
+<label>Pause longue (min)<input type="number" id="long" min="1" max="90"></label>
+<label>Sessions avant la pause longue<input type="number" id="every" min="1" max="12"></label>
+<label>Compte à rebours (min)<input type="number" id="count" min="1" max="600"></label>
+<label>Enchaîner automatiquement<input type="checkbox" id="auto"></label>
+<label>Son de fin<input type="checkbox" id="sound"></label>
+<label>Mode strict<input type="checkbox" id="hard"></label>
+<p class="mut">En mode strict, quitter la page plus de 10 secondes ou abandonner une session détruit la progression de la planète. Verrouiller le téléphone compte comme quitter.</p>
+</details>
+
+<section><h2>Graines de planètes</h2><div class="grid" id="seeds"></div></section>
+<section><h2>Collection</h2><div class="grid" id="coll"></div></section>
+<section><h2>Statistiques</h2><div id="sum"></div><div id="chart"></div><div id="byproj" class="mut" style="margin-top:10px"></div></section>
+</div>
+</main>
+
+<script>
+let DEV=location.hash==='#dev';
+try{DEV=DEV||sessionStorage.getItem('orbite-dev')==='1'}catch(e){}
+const KEY=DEV?'orbite-v1-dev':'orbite-v1', GOAL=300;
+let SPEED=1;
+const SEEDS=[{n:'Terre',c:0},{n:'Désert',c:0},{n:'Glace',c:100},{n:'Jungle',c:300},{n:'Bonbon',c:500},{n:'Abysse',c:850},
+ {n:'Volcan',c:0},{n:'Océane',c:200},{n:'Champignon',c:600},{n:'Mécanique',c:700},{n:'Automne',c:400},{n:'Nébuleuse',c:1200},
+ {n:'Corail',c:950},{n:'Cristal',c:1050},{n:'Citadelle',c:1500},{n:'Mimas',c:1350}];
+const $=id=>document.getElementById(id);
+const rand=()=>Math.floor(Math.random()*1e9);
+let S={mode:'pomo',cfg:{work:25,short:5,long:15,every:4,count:45,auto:false,sound:true,hard:false},
+ dust:0,owned:[0],coll:[],log:[],cur:'p1',projects:[{id:'p1',name:'Général',type:0,min:0,seed:rand()}],
+ run:null,phase:'work',done:0};
+try{const d=JSON.parse(localStorage.getItem(KEY));if(d)S={...S,...d,cfg:{...S.cfg,...d.cfg}}}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){$('msg').textContent='Sauvegarde impossible dans ce navigateur.'}}
+const proj=()=>S.projects.find(p=>p.id===S.cur)||S.projects[0];
+const day=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+
+/* Une planète terminée entre tout de suite dans la collection (une seule fois) */
+function collect(type,seed,name){if(!S.coll.some(c=>c.type===type&&c.seed===seed))S.coll.push({type,seed,name})}
+for(const p of S.projects){
+ if(p.min>=GOAL)collect(p.type,p.seed,p.name);
+ for(const[t,k]of Object.entries(p.saved||{}))if(k.min>=GOAL)collect(+t,k.seed,p.name);
+}
+
+/* Planète procédurale */
+function noise(seed,x,y){
+ const h=(a,b)=>{let n=Math.imul(a,374761393)+Math.imul(b,668265263)+seed|0;n=Math.imul(n^n>>>13,1274126177);return((n^n>>>16)>>>0)/4294967296};
+ const v=(x,y)=>{const i=Math.floor(x),j=Math.floor(y),f=x-i,g=y-j,u=f*f*(3-2*f),w=g*g*(3-2*g);
+  return (h(i,j)*(1-u)+h(i+1,j)*u)*(1-w)+(h(i,j+1)*(1-u)+h(i+1,j+1)*u)*w};
+ return v(x,y)*.65+v(x*2.3,y*2.3)*.35;
+}
+/* Chaque graine a ses 6 stades : k(q) renvoie la couleur d'un pixel du globe, halo(q) ce qui l'entoure */
+const BIOMES=[
+{stages:['Rocher inerte','Monde de lave','Premiers océans','Continents','La vie apparaît','Civilisation'],
+ k(q){const{st,n,m,dy,light}=q;
+  if(st===0)return n>.55?'#7d7887':'#5c5868';
+  if(st===1)return n>.55?'#4b2d37':n>.4?'#be4628':['#ff9632',1];
+  if(st===2)return n>.66?'#7a6a62':'#2b6cb0';
+  if(st>=5&&n>.52&&light<.75&&m>.62)return['#ffe178',1];
+  if(st>=4&&q.cloud>.72)return'#ebf0fa';
+  if(Math.abs(dy)>.8-n*.15||(st>=4&&n>.68))return'#e8f4ff';
+  return n>.52?(st>=4?'#48a060':'#9a8456'):'#2b6cb0'}},
+{stages:['Roc brûlant','Mer de dunes','Grands canyons','Oasis','Cités de grès','Miroirs solaires'],
+ k(q){const{st,n,m,u,v,light}=q;
+  if(st===0)return n>.55?'#8a4b2a':'#6b3a26';
+  const dune=Math.sin(v*5+n*7)>.3?'#e8c27a':'#d3a05c';
+  if(st>=2&&Math.abs(n-.5)<.035)return'#7a3420';
+  if(st>=3&&n<.34)return n<.28?'#2f9fb0':'#4f9a48';
+  if(st>=4&&n<.6&&m>.68)return light<.75?['#ffb347',1]:'#8f4f30';
+  return dune},
+ halo(q){if(q.st>=5&&Math.abs(q.r2-1.45)<.07&&Math.floor(q.a*9)%2===0)return'#8fd3ff'}},
+{stages:['Comète gelée','Banquise','Grandes crevasses','Océan caché','Aurores boréales','Dômes polaires'],
+ k(q){const{st,n,m,dy,u,v}=q;
+  if(st===0)return m>.6?'#cfe0ea':n>.5?'#8b9bab':'#66758a';
+  if(st>=4&&Math.abs(dy+.62+Math.sin(u*2)*.07)<.07)return[m>.5?'#6dffb0':'#b58cff',1];
+  if(st>=5&&n>.5&&m>.67)return['#ffd98a',1];
+  if(st>=3&&n<.38)return'#1d5f99';
+  if(st>=2&&Math.abs(n-.52)<.03)return'#3f8fc4';
+  return n>.6?'#ffffff':n>.45?'#dff6ff':'#a9dcee'},
+ halo(q){
+  if(q.st===0&&q.dx>.5&&q.dy<-.5&&Math.abs(q.dx+q.dy)<.1&&q.r2<3)return'#bfe8ff';
+  if(q.st>=4&&q.dy<-.6&&q.r2<1.3)return q.dx<0?'#3fbf8a':'#7d62c9'}},
+{stages:['Terre humide','Tapis de mousse','Lianes géantes','Forêt profonde','Grande floraison','Nuits de lucioles'],
+ k(q){const{st,n,m,u,v,light}=q;
+  const mud=n>.5?'#6b4f38':'#4a372a';
+  if(st===0)return mud;
+  if(st===1)return n>.55?'#8fa84a':mud;
+  if(st===2)return Math.abs(Math.sin(u*2+n*9))<.22?'#3f8f3a':n>.55?'#8fa84a':mud;
+  if(st>=4&&m>.72)return n>.5?'#ff6fae':'#ffd23f';
+  if(st>=5&&light<.7&&m<.24)return['#e8ff7a',1];
+  return n<.34?'#1f6f68':m>.55?'#7cc043':n>.55?'#3f8f3a':'#2c6e34'},
+ halo(q){if(q.st>=5&&q.r2<1.7&&q.speck>.985)return'#e8ff7a'}},
+{stages:['Boule de sucre','Nappage fondant','Rubans de réglisse','Pluie de vermicelles','La cerise','Fête foraine'],
+ k(q){const{st,n,m,u,v,dy}=q;
+  if(st===0)return m>.6?'#ffffff':'#eadfe6';
+  if(st>=1&&dy<-.3+Math.sin(u*3)*.12+n*.15){
+   if(st>=3&&m>.68)return['#ff5d73','#5ad1ff','#ffe14d','#8ee06b'][Math.floor(q.speck*4)];
+   return'#ffb3d1'}
+  if(st>=2&&Math.sin(v*4+u*.8)>.75)return'#6b2b4f';
+  return n>.55?'#f6d7a7':'#e9bd85'},
+ halo(q){const{st,dx,dy,r2,a}=q;
+  if(st>=4){if((dx*dx+(dy+1.04)**2)<.035)return'#e0263f';if(Math.abs(dx-(dy+1.12)*-.9)<.035&&dy<-1.1)return'#5f9e3a'}
+  if(st>=5&&Math.abs(r2-1.5)<.08)return Math.floor(a*5)%2?'#ffffff':'#ff5d9e'}},
+{stages:['Noyau obscur','Cristaux naissants','Mer des profondeurs','Créatures de lumière','Récifs luminescents','Cité engloutie'],
+ k(q){const{st,n,m,u,v,dy,light}=q;
+  const rock=n>.55?'#2a2440':'#17122b';
+  if(st===0)return rock;
+  if(st===1)return m>.68?['#5cf2e0',1]:rock;
+  const sea=n>.55?'#3a2a78':'#23185a';
+  if(st>=3&&m>.74)return['#5cf2e0',1];
+  if(st>=4&&Math.abs(n-.5)<.04)return['#e86bd6',1];
+  if(st>=5&&Math.abs(dy-.15)<.3&&n>.45&&Math.sin(u*7)>.6&&Math.sin(v*9)>0)return['#ffe9a0',1];
+  return sea},
+ halo(q){if(q.st>=5&&Math.abs(q.r2-1.3)<.04)return'#5cf2e0'}},
+/* Volcan */
+{stages:['Braise froide','Fissures ardentes','Rivières de lave','Pluie de cendres','Terres noires fertiles','Forges géothermiques'],
+ k(q){const{st,n,m,v,light}=q,rock=n>.55?'#4a3f45':'#2e262d',crack=Math.abs(n-.5);
+  if(st===0)return rock;
+  if(st>=2&&crack<.05)return['#ffb02e',1];
+  if(crack<.02)return['#ff5a1f',1];
+  if(st>=5&&m>.68)return light<.8?['#ffe9a0',1]:'#b9a08a';
+  if(st>=4&&n<.4)return m>.5?'#5f9e3a':'#3d6b30';
+  if(st>=3&&Math.sin(v*4+n*6)>.6)return'#8a8288';
+  return rock}},
+/* Océane */
+{stages:['Goutte primitive','Mer sans rivage','Premiers atolls','Grands courants','Forêts d’algues','Villes flottantes'],
+ k(q){const{st,n,m,u,v,light}=q;
+  if(st===0)return n>.5?'#5b7f99':'#48667d';
+  if(st>=5&&n>.5&&m>.66)return light<.8?['#ffd98a',1]:'#f2efe6';
+  if(st>=2&&n>.68)return n>.73?'#e8d59a':'#6fe0c8';
+  if(st>=4&&n<.36&&m>.48)return'#2f8f6a';
+  if(st>=3&&Math.sin(v*6+n*9)>.8)return'#5cc4e8';
+  return n>.5?'#1a78c2':'#135c9e'}},
+/* Champignon */
+{stages:['Spore endormie','Mycélium','Premières pousses','Forêt de chapeaux','Nuages de spores','Village des lutins'],
+ k(q){const{st,n,m,u,v,light,speck}=q,soil=n>.5?'#5a4a63':'#43374d';
+  if(st===0)return soil;
+  if(st>=5&&m<.27)return light<.85?['#ffe27a',1]:'#f6e7c1';
+  if(st>=3&&m>.64)return m>.73&&speck>.5?'#fff4e6':n>.5?'#e0455a':'#c86ad0';
+  if(st>=2&&m>.57)return'#f0dfc0';
+  if(Math.abs(Math.sin(u*3+n*11))<.14)return'#d9d2e8';
+  return soil},
+ halo(q){if(q.st>=4&&q.r2<1.6&&q.speck>.975)return'#e9b8ff'}},
+/* Mécanique */
+{stages:['Ferraille','Plaques rivetées','Premiers engrenages','Tuyauterie de cuivre','Ville à vapeur','Cœur électrique'],
+ k(q){const{st,n,m,u,v,light,dx,dy}=q,iron=n>.55?'#7d7f88':'#5d5f69';
+  if(st===0)return m>.6?'#8a5a3c':iron;
+  const seam=Math.abs(Math.sin(u*2.5))<.12||Math.abs(Math.sin(v*2.5))<.12;
+  if(st>=5&&Math.abs(dy-.1)<.05)return['#6df3ff',1];
+  if(st>=4&&m>.68)return light<.8?['#ffcf5c',1]:'#c9c2b0';
+  if(st>=2){const gx=dx+.3,gy=dy+.15,d=Math.hypot(gx,gy);
+   if(d>.12&&d<.3+(Math.sin(Math.atan2(gy,gx)*9)>0?.07:0))return'#d9a441'}
+  if(st>=3&&Math.abs(Math.sin(v*1.7+u*.9))<.1)return'#b8683a';
+  return seam?'#3d3f48':iron}},
+/* Automne */
+{stages:['Humus','Jeunes pousses','Bosquets verts','Feuilles dorées','Grand flamboiement','Hameaux et lanternes'],
+ k(q){const{st,n,m,light}=q,soil=n>.5?'#7a5a3a':'#5e442e';
+  if(st===0)return soil;
+  if(st===1)return m>.63?'#8fbf4a':soil;
+  if(n<.34)return'#3b6f8f';
+  if(st>=5&&m<.25)return light<.85?['#ffd36b',1]:'#efe0c8';
+  if(st===2)return m>.52?'#4f9a3f':'#8fbf4a';
+  if(st===3)return m>.55?'#e8b32e':m>.4?'#6f9a3a':'#c98a2a';
+  return m>.62?'#e0452b':m>.45?'#f08a24':'#b8321f'}},
+/* Nébuleuse (géante gazeuse) */
+{stages:['Nuage diffus','Tourbillon','Bandes de gaz','Grande tache','Orages lumineux','Stations suspendues'],
+ k(q){const{st,n,m,u,v,speck,dx,dy,light}=q;
+  if(st===0)return speck>.45?(n>.5?'#9a7fc0':'#6d5a94'):null;
+  const w=Math.sin(v*3.2+n*(st>=2?3:8));
+  if(st>=5&&Math.abs(dy+.35)<.1&&m>.6)return['#fff3b0',1];
+  if(st>=4&&m>.75)return['#ffffff',1];
+  if(st>=3&&(dx-.25)**2/.09+(dy-.3)**2/.03<1)return'#e2543f';
+  if(st===1)return n>.55?'#c79ad8':'#7b62a8';
+  return w>.4?'#f2c9a0':w>-.3?'#c9789a':'#7a559e'}},
+/* Corail */
+{stages:['Sable nu','Premiers polypes','Branches de corail','Grand récif','Bancs de poissons','Cité des perles'],
+ k(q){const{st,n,m,u,v,speck,light}=q,sand=n>.5?'#e6cfa0':'#cdb183';
+  if(st===0)return sand;
+  if(st>=5&&m>.7)return light<.8?['#ffffff',1]:'#f3ecff';
+  if(st>=4&&speck>.93)return['#ffe14d',1];
+  if(st>=3&&n<.42)return'#1f9fb8';
+  if(st>=2&&Math.abs(Math.sin(u*4+n*12))<.25)return'#ff6f61';
+  return m>.66?(n>.5?'#ff9f8a':'#d9579b'):st>=3?'#3cc0c4':sand}},
+/* Cristal */
+{stages:['Géode brute','Germes de quartz','Veines violettes','Pics de cristal','Résonance','Sanctuaire prismatique'],
+ k(q){const{st,n,m,u,v,speck}=q,rock=n>.5?'#6a6472':'#514c5a',f=Math.floor((u+n*4)*1.6)+Math.floor((v+m*3)*1.6);
+  if(st===0)return rock;
+  if(st===1)return m>.66?'#e6dcff':rock;
+  if(st===2)return Math.abs(n-.5)<.05?['#b06cff',1]:m>.68?'#e6dcff':rock;
+  const gem=['#8a5cd6','#b48cf0','#6fc8f0','#d9c8ff'][(f%4+4)%4];
+  if(st>=4&&Math.abs(Math.sin(v*4))<.12)return['#aefcff',1];
+  if(st>=5&&speck>.94)return['#ffffff',1];
+  return gem},
+ halo(q){const{st,dx,dy,r2,a}=q;
+  if(st>=3&&r2<1.45&&Math.cos(a*9)>.93)return'#c9a8ff'}},
+/* Citadelle : station ronde à méridiens */
+{stages:['Charpente','Pose de la coque','Blindage complet','Hangars','Réacteur central','Finalisée'],
+ k(q){const{st,n,u,v,dy,speck}=q,
+   mer=Math.abs(Math.sin(u*2))<.14,par=Math.abs(Math.abs(dy)-.5)<.045,cap=Math.abs(dy)>.86,
+   beam=mer||par||cap,
+   hull=(Math.floor(u*4/Math.PI)+Math.floor(v/2+2))%2?'#3f8f8a':'#2f6f78';
+  if(st===0)return beam?'#d9a441':null;
+  if(st===1&&n<.52)return beam?'#d9a441':null;
+  if(st>=4&&cap)return['#c9fbff',1];
+  if(st>=4&&mer)return['#4de8ff',1];
+  if(st>=3&&Math.abs(Math.abs(dy)-.25)<.08&&Math.sin(u*4+1.6)>.75)return['#ffcf5c',1];
+  if(st>=5&&speck>.91)return['#fff3b0',1];
+  return beam?'#c9883f':hull},
+ halo(q){if(q.st>=5&&Math.abs(q.dx)<.05&&Math.abs(q.dy)<1.35)return q.speck>.5?'#ff5d5d':'#d9e2f2'}},
+/* Mimas, lune naturelle de Saturne, avec le cratère Herschel */
+{stages:['Poussière de glace','Agrégation','Grand bombardement','Impact Herschel','Surface gelée','Océan caché'],
+ k(q){const{st,n,m,u,v,dx,dy,speck}=q;
+  if(st===0)return speck>.6?'#cfd8e2':null;
+  if(st===1)return n>.55?'#9ea6b2':'#7b828f';
+  const base=n>.55?'#c3c7cd':'#aeb2ba',pit=noise(31,u*3,v*3);
+  if(st>=3){const d=Math.hypot(dx+.3,dy+.05);
+   if(d<.07)return'#e4e7ec';
+   if(d<.31)return dx+.3+dy<0?'#868b95':'#c9cdd3';
+   if(d<.37)return'#e4e7ec'}
+  if(st>=5&&Math.abs(n-.5)<.018)return['#8fdcff',1];
+  if(pit>.72)return'#868b95';
+  if(pit>.67)return'#dde0e5';
+  return st>=4&&m>.7?'#e6eef6':base}}];
+/* Satellites artificiels, une fois la civilisation apparue. Une lettre = un pixel. */
+const INK={w:'#eef0ff',g:'#9aa0cc',b:'#4aa8ff',y:'#ffd23f',o:'#ff9f45',r:'#e0263f',p:'#ff7fc0',c:'#5cf2e0',m:'#e86bd6',k:'#2a2440'};
+const SATS={
+ 0:{from:5,list:[['bb.w.bb','bbgwgbb','bb.y.bb'],['.www.','w.g.w','wgygw','w.g.w','.www.']]},        /* panneaux solaires, station-roue */
+ 1:{from:4,list:[['..k.k..','y.yyy.y','yyoboyy','.yoooy.','y.y.y.y'],['...w...','..yw...','.yywo..','yyywoo.','ggggggg']]}, /* scarabée, voile solaire */
+ 2:{from:5,list:[['w..w..w','.w.w.w.','..bwb..','wwwbwww','..bwb..','.w.w.w.','w..w..w'],['.kkk.','kwkwk','kkokk','.www.','.o.o.']]}, /* flocon, sonde manchot */
+ 4:{from:5,list:[['p.....p','pprwrpp','ppwrwpp','pprwrpp','p.....p'],['.ppp.','pwwwp','pwppp','pwwwp','.ppp.','..w..','..w..']]}, /* bonbon, sucette */
+ 5:{from:5,list:[['.mmm.','mmwmm','mmmmm','c.c.c','.c.c.','c.c.c'],['...g...','..yy...','.yyyyy.','yycycyy','.yyyyy.']]},   /* méduse, sous-marin */
+ 14:{from:1,list:[['oww....','.ggbbww','oww....'],['..wwww.','oogbbbw','..wwww.'],['r....','grr..','ogbww','grr..','r....']]}}; /* navettes et cargo */
+function satellites(data,type,st,orbit){
+ const set=SATS[type];if(!set||st<set.from)return;
+ set.list.forEach((spr,k)=>{
+  const a=orbit*(1-k*.2)+k*2.4+.5,side=k%2?-1:1;
+  const cx=32+Math.cos(a)*28,cy=33+Math.sin(a)*(k?11:8)+Math.cos(a)*12*side;
+  spr.forEach((row,j)=>[...row].forEach((ch,i)=>{
+   if(ch==='.')return;
+   const x=Math.round(cx-row.length/2)+i,y=Math.round(cy-spr.length/2)+j;
+   if(x<0||x>63||y<0||y>63)return;
+   if(Math.sin(a)<0&&(x-31.5)**2+(y-33.5)**2<=529)return; /* caché derrière la planète */
+   data.set([...rgb(INK[ch]),255],(y*64+x)*4);
+  }));
+ });
+}
+/* Lunes : [rayon, couleur, cratères]. Anneaux : [rayon intérieur, largeur, couleur, couleur 2] en rayons planétaires */
+const MOONS={0:[5,'#cfd2dc','#8d91a3'],2:[4,'#bfe4ff','#6fa8d6'],7:[4,'#f4ecd0','#b9ae8a'],8:[5,'#b99ae0','#6f54a0']};
+const RINGS={6:[1.14,.12,'#6b5a62','#ff7a2f'],9:[1.1,.2,'#d9a441','#8a6a2c'],10:[1.2,.07,'#f0a030','#f7d070'],11:[1.08,.3,'#e8b8d0','#8fa8e8']};
+function decor(data,type,orbit){
+ const put=(x,y,h)=>data.set([...rgb(h),255],(y*64+x)*4),hidden=(x,y)=>(x-31.5)**2+(y-33.5)**2<=529;
+ const ring=RINGS[type],moon=MOONS[type];
+ if(ring){const[inner,width,c1,c2]=ring;
+  for(let y=0;y<64;y++)for(let x=0;x<64;x++){
+   const dx=(x-31.5)/23,dy=(y-33.5)/23,t=(dy+dx*.22)/.32,e=Math.hypot(dx,t);
+   if(e<inner||e>inner+width||(t<0&&hidden(x,y)))continue;
+   put(x,y,Math.floor((e-inner)/width*4)%2?c2:c1);
+  }}
+ if(moon){const[r,c,crater]=moon,a=orbit*.45+.9,cx=Math.round(32+Math.cos(a)*27),cy=Math.round(33+Math.sin(a)*10-Math.cos(a)*14);
+  for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++){
+   const x=cx+i,y=cy+j;
+   if(i*i+j*j>r*r||x<0||x>63||y<0||y>63||(Math.sin(a)<0&&hidden(x,y)))continue;
+   put(x,y,i+j>r*.6||(i===-1&&j===0)||(i===1&&j===-2)?crater:c);
+  }}
+}
+const stageOf=min=>Math.min(5,Math.floor(min/GOAL*6));
+const rgb=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16));
+function draw(cv,type,min,seed,spin,orbit=0){
+ const g=cv.getContext('2d'),img=g.createImageData(64,64),b=BIOMES[type],st=stageOf(min);
+ for(let y=0;y<64;y++)for(let x=0;x<64;x++){
+  const i=(y*64+x)*4,dx=(x-31.5)/23,dy=(y-33.5)/23,r2=dx*dx+dy*dy,speck=noise(seed+11,x*7,y*7);
+  let c,light=1;
+  if(r2<=1){
+   const z=Math.sqrt(Math.max(0,1-r2)),u=Math.atan2(dx,z)*3+spin,v=dy*4;
+   light=Math.max(.3,Math.min(1.15,.45+(-dx*.5-dy*.5+z*.7)*.65));
+   c=b.k({st,dx,dy,r2,u,v,light,speck,n:noise(seed,u,v),m:noise(seed+7,u*5,v*5),cloud:noise(seed+3,u*.8+spin*.5,v*1.8),a:Math.atan2(dy,dx)+spin});
+  }
+  const h=b.halo&&b.halo({st,dx,dy,r2,speck,a:Math.atan2(dy,dx)+spin*.3});
+  if(h&&(r2>1||type===4)){c=h;light=1}
+  if(!c)continue;
+  if(Array.isArray(c)){c=c[0];light=1}
+  const p=rgb(c);img.data[i]=p[0]*light;img.data[i+1]=p[1]*light;img.data[i+2]=p[2]*light;img.data[i+3]=255;
+ }
+ decor(img.data,type,orbit);
+ satellites(img.data,type,st,orbit);
+ g.putImageData(img,0,0);
+}
+
+/* Chaque projet garde la progression de chaque planète : changer de graine met l'ancienne en pause */
+function plant(p,type){
+ if(p.type===type)return;
+ p.saved=p.saved||{};
+ p.saved[p.type]={min:p.min,seed:p.seed};
+ const next=p.saved[type]||{min:0,seed:rand()};
+ delete p.saved[type];
+ p.type=type;p.min=next.min;p.seed=next.seed;
+}
+
+/* Minuteur */
+const elapsed=()=>S.run?S.run.acc+(S.run.since?(Date.now()-S.run.since)*SPEED:0):0;
+function duration(){const c=S.cfg;return S.mode==='watch'?0:S.mode==='count'?c.count*6e4:c[S.phase]*6e4}
+const focusing=()=>S.mode!=='pomo'||S.phase==='work';
+let audio;
+function beep(){if(!S.cfg.sound||!audio)return;[0,.25,.5].forEach((d,i)=>{const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+d;
+ o.frequency.value=[660,880,990][i];g.gain.setValueAtTime(.15,t);g.gain.exponentialRampToValueAtTime(.001,t+.22);o.connect(g).connect(audio.destination);o.start(t);o.stop(t+.23)})}
+function credit(ms){
+ const m=Math.floor(ms/6e4);if(m<1)return;
+ const p=proj();const before=p.min;p.min=Math.min(GOAL,p.min+m);S.dust+=m;S.log.push({d:day(new Date()),m,p:p.id});
+ if(before<GOAL&&p.min>=GOAL){collect(p.type,p.seed,p.name);$('msg').textContent='Planète terminée ! Elle est dans votre collection.'}
+}
+function start(){
+ S.run={acc:0,since:Date.now(),dur:duration(),hidden:0};save();render();
+}
+function finish(){
+ const ms=S.run.dur,wasFocus=focusing();S.run=null;$('msg').textContent=wasFocus?'Session terminée, bravo.':'Pause terminée.';
+ if(wasFocus)credit(ms);
+ if(S.mode==='pomo'){
+  if(S.phase==='work'){S.done++;S.phase=S.done%S.cfg.every===0?'long':'short'}else S.phase='work';
+  if(S.cfg.auto){beep();start();return}
+ }
+ beep();save();render();
+}
+function destroy(){
+ const done=proj().min>=GOAL;if(!done)proj().min=0;S.run=null;S.phase='work';$('msg').textContent=done?'Session abandonnée. Votre planète terminée est intacte.':'Planète détruite. Elle repart de zéro.';save();render();
+}
+$('restart').onclick=()=>{
+ const p=proj();if(p.min<GOAL)return;
+ p.min=0;p.seed=rand();
+ $('msg').textContent='Une nouvelle planète commence.';save();render();
+};
+$('start').onclick=()=>{
+ try{audio=audio||new AudioContext();audio.resume()}catch(e){}
+ $('msg').textContent='';
+ if(!S.run)return start();
+ if(S.run.since){S.run.acc=elapsed();S.run.since=0}else S.run.since=Date.now();
+ save();render();
+};
+$('stop').onclick=()=>{
+ if(!S.run)return;
+ if(S.mode!=='watch'&&focusing()&&S.cfg.hard)return destroy();
+ if(focusing())credit(S.run.dur?Math.min(elapsed(),S.run.dur):elapsed());
+ S.run=null;S.phase='work';save();render();
+};
+$('skip').onclick=()=>{S.run=null;S.phase='work';save();render()};
+function checkAway(){
+ const r=S.run;if(!r||!r.hidden)return;
+ const away=Date.now()-r.hidden,left=r.dur?r.dur-r.acc-(r.hidden-r.since):Infinity;r.hidden=0;
+ if(away>1e4&&left>1e4)destroy();else save();
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){if(S.run&&S.run.since&&S.cfg.hard&&focusing()){S.run.hidden=Date.now();save()}}
+ else{checkAway();tick()}
+});
+
+/* Affichage */
+const fmt=ms=>{const s=Math.floor(ms/1000),h=Math.floor(s/3600);return(h?h+':':'')+String(Math.floor(s/60)%60).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+let spin=0,orbit=0;
+function clock(){
+ const r=S.run,d=r?r.dur:duration(),txt=fmt(S.mode==='watch'?elapsed():Math.ceil(Math.max(0,d-elapsed())/1000)*1000);
+ $('time').textContent=txt;document.title=r?txt+' · Orbite':'Orbite, minuteur de concentration';
+}
+function tick(){
+ if(S.run&&S.run.dur&&elapsed()>=S.run.dur&&!S.run.hidden)finish();
+ clock();
+}
+function planet(){const p=proj();draw($('planet'),p.type,p.min,p.seed,spin,orbit)}
+function card(type,min,seed,label,tag){
+ const el=document.createElement(tag);el.className='card';
+ const cv=document.createElement('canvas');cv.width=cv.height=64;draw(cv,type,min,seed,0);
+ const s=document.createElement('span');s.textContent=label;el.append(cv,s);return el;
+}
+function render(){
+ const p=proj(),r=S.run;
+ $('dust').textContent=S.dust;
+ document.querySelectorAll('#modes button').forEach(b=>{b.className=b.dataset.m===S.mode?'on':'';b.disabled=!!r});
+ $('start').textContent=!r?'Démarrer':r.since?'Pause':'Reprendre';
+ $('stop').textContent=S.mode==='watch'?'Terminer':'Arrêter';$('stop').disabled=!r;
+ $('skip').hidden=!(S.mode==='pomo'&&S.phase!=='work');
+ $('phase').textContent=S.mode!=='pomo'?'':S.phase==='work'?`Travail · session ${S.done%S.cfg.every+1} sur ${S.cfg.every}`:S.phase==='short'?'Pause courte':'Pause longue';
+ $('stage').textContent=`${BIOMES[p.type].stages[stageOf(p.min)]} · ${p.min} / ${GOAL} min`;
+ $('complete').hidden=p.min<GOAL;
+ $('prog').style.width=p.min/GOAL*100+'%';
+ $('project').replaceChildren(...S.projects.map(q=>new Option(q.name,q.id,false,q.id===p.id)));
+ $('project').disabled=$('add').disabled=!!r;$('del').disabled=!!r||S.projects.length<2;
+ $('seeds').replaceChildren(...SEEDS.map((t,i)=>[t,i]).sort((x,y)=>x[0].c-y[0].c).map(([t,i])=>{
+  const own=!t.c||S.owned.includes(i),kept=p.type===i?p:p.saved&&p.saved[i],
+   b=card(i,250,42,`${t.n} · ${p.type===i?'choisie':own?(kept&&kept.min?'reprendre':'sélectionner'):t.c+' ✦'}${kept&&kept.min?` · ${kept.min} min`:''}`,'button');
+  if(p.type===i)b.classList.add('on');
+  b.disabled=!!r||(!own&&S.dust<t.c);
+  b.onclick=()=>{if(!own){S.dust-=t.c;S.owned.push(i)}plant(p,i);save();render()};
+  return b;
+ }));
+ $('coll').replaceChildren(...S.coll.map(c=>card(c.type,GOAL,c.seed,`${SEEDS[c.type].n} · ${c.name}`,'div')));
+ if(!S.coll.length)$('coll').innerHTML=`<span class="mut" style="grid-column:1/-1">Cumulez ${GOAL/60} heures sur un projet pour terminer sa première planète.</span>`;
+ const days=[...Array(7)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);return d});
+ const mins=days.map(d=>S.log.filter(l=>l.d===day(d)).reduce((a,l)=>a+l.m,0)),max=Math.max(1,...mins);
+ $('sum').textContent=`Aujourd'hui : ${mins[6]} min · 7 jours : ${mins.reduce((a,b)=>a+b)} min · Total : ${S.log.reduce((a,l)=>a+l.m,0)} min`;
+ $('chart').replaceChildren(...days.map((d,i)=>{const e=document.createElement('div');
+  e.innerHTML=`${mins[i]||''}<i style="height:${mins[i]/max*70}px"></i>${d.toLocaleDateString('fr',{weekday:'short'})}`;return e}));
+ $('byproj').replaceChildren(...S.projects.map(q=>{const e=document.createElement('div');
+  e.textContent=`${q.name} : ${S.log.filter(l=>l.p===q.id).reduce((a,l)=>a+l.m,0)} min`;return e}));
+ planet();clock();
+}
+document.querySelectorAll('#modes button').forEach(b=>b.onclick=()=>{S.mode=b.dataset.m;S.phase='work';save();render()});
+$('project').onchange=e=>{S.cur=e.target.value;save();render()};
+$('add').onclick=()=>{const n=$('newname').value.trim();if(!n)return;const id='p'+Date.now();
+ S.projects.push({id,name:n,type:proj().type,min:0,seed:rand()});S.cur=id;$('newname').value='';save();render()};
+let armed=0;
+$('del').onclick=()=>{
+ if(Date.now()-armed>4000){armed=Date.now();$('msg').textContent='Touchez à nouveau Supprimer pour confirmer.';return}
+ S.projects=S.projects.filter(q=>q.id!==S.cur);S.cur=S.projects[0].id;armed=0;$('msg').textContent='';save();render();
+};
+for(const k of Object.keys(S.cfg)){
+ const el=$(k),box=el.type==='checkbox';
+ if(box)el.checked=S.cfg[k];else el.value=S.cfg[k];
+ el.onchange=()=>{
+  if(box)S.cfg[k]=el.checked;
+  else el.value=S.cfg[k]=Math.min(+el.max,Math.max(+el.min,Math.round(+el.value)||S.cfg[k]));
+  save();render();
+ };
+}
+if(DEV){
+ $('dev').hidden=false;
+ const out=$('dust'),inp=$('dustin');
+ out.style.cssText='cursor:pointer;text-decoration:underline dotted';out.tabIndex=0;
+ const edit=()=>{inp.value=S.dust;out.hidden=true;inp.hidden=false;inp.focus();inp.select()};
+ const done=ok=>{if(inp.hidden)return;const v=Math.floor(+inp.value);if(ok&&inp.value!==''&&v>=0)S.dust=v;inp.hidden=true;out.hidden=false;save();render()};
+ out.onclick=edit;
+ out.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();edit()}};
+ inp.onblur=()=>done(true);
+ inp.onkeydown=e=>{if(e.key==='Enter')done(true);if(e.key==='Escape')done(false)};
+ $('speed').onchange=e=>{if(S.run&&S.run.since){S.run.acc=elapsed();S.run.since=Date.now()}SPEED=+e.target.value;save();tick()};
+ document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{$('msg').textContent='';credit(b.dataset.add*6e4);save();render()});
+ $('wipe').onclick=()=>{try{localStorage.removeItem(KEY)}catch(e){}location.reload()};
+}
+addEventListener('hashchange',()=>location.reload());
+let taps=0,last=0;
+$('logo').onclick=()=>{
+ taps=Date.now()-last<600?taps+1:1;last=Date.now();if(taps<5)return;
+ try{sessionStorage.setItem('orbite-dev',DEV?'0':'1')}catch(e){}
+ if(location.hash==='#dev')history.replaceState(null,'',location.pathname);
+ location.reload();
+};
+console.log("Mode dev : sur smartphone, touchez 5 fois le titre « Orbite » ; sur ordinateur, ajoutez #dev à l'adresse.");
+checkAway();render();tick();
+setInterval(tick,250);
+if(!matchMedia('(prefers-reduced-motion:reduce)').matches)setInterval(()=>{if(document.hidden)return;const run=S.run&&S.run.since;
+ const sats=SATS[proj().type]&&stageOf(proj().min)>=SATS[proj().type].from;
+ const move=sats||MOONS[proj().type];
+ if(run)spin+=.08;if(move)orbit+=.07;if(run||move)planet()},200);
+</script>
+</body>
+</html>
